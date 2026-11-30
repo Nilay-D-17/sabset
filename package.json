@@ -1,0 +1,40 @@
+{
+  "name": "sabset",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SabSet: a multilingual, voice-first AI business manager for home-based businesses in India.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch --env-file-if-exists=.env server/index.ts",
+    "dev:web": "vite",
+    "build": "vite build && tsc -p server/tsconfig.json",
+    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test dist/server/tests/*.test.js",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/dm-sans": "^5.2.5",
+    "@fontsource/manrope": "^5.2.5",
+    "@fontsource/noto-sans-devanagari": "^5.2.5",
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.2",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

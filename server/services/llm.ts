@@ -1,0 +1,77 @@
+// llmService: turns what the owner said into a structured Intent using Google Gemini.
+// The model only extracts information. It never writes to the database or calculates money;
+// its output is validated with zod and then handled by deterministic code.
+import { formatDate, todayISO, weekdayOf } from '../dates.js';
+import { IntentSchema, type Intent } from './intents.js';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export const llmConfig = () => ({
+  provider: process.env.GEMINI_API_KEY ? 'gemini' : null,
+  model: process.env.GEMINI_MODEL || 'gemini-3.7-flash',
+});
+
+export interface LlmContext {
+  businessCategory: string;
+  customers: string[];
+  activeOrders: string[];
+}
+
+function systemPrompt(ctx: LlmContext) {
+  const today = todayISO();
+  return `You read short spoken updates from the owner of a small home business in India (category: ${ctx.businessCategory}).
+Speech may be Hindi, Marathi, English or a mix (Hinglish), in Roman or Devanagari script, and may contain recognition errors.
+Today is ${WEEKDAYS[weekdayOf(today)]}, ${today}.
+
+Return ONLY a JSON object with these keys (omit keys you have no information for; never guess):
+- intent: one of create_order | update_order | record_payment | customer_history | pending_today | pending_payments | week_summary | save_occasion | create_task | add_preference | unknown
+- customerName: the customer's name in Roman script exactly as said (no honorifics like ji/didi). Omit if no name was said. "Ek customer" means no name.
+- kind: "enquiry" if the customer only asked/enquired, otherwise "order"
+- item: short lowercase description of the product, e.g. "chocolate cake", "blouse", "gift hamper"
+- quantity (number) and unit (kg | g | dozen | pcs | box | m)
+- requirements: array of short custom requirements, e.g. ["Less sugar", "Eggless", "Unicorn theme"]
+- details: object of category-specific details such as flavour, theme, message, garment, fabric, measurements, recipient, packaging, meal plan
+- dueDate: delivery/due date as YYYY-MM-DD, resolved from today's date ("Saturday" = the next Saturday after today; "kal" = tomorrow unless the sentence is about the past)
+- dueTime: HH:MM if a time was said
+- amount: rupees received in a payment (integer). totalAmount: the full order price if said (integer)
+- paymentKind: "advance" or "payment"; receivedOn: YYYY-MM-DD if a payment date was said
+- newStatus: one of New | Confirmed | In Progress | Ready | Delivered | Cancelled, if the owner reports a status change
+- occasionType: birthday | anniversary | other; occasionDay and occasionMonth as numbers
+- pastOrder: {item, quantity, unit, requirements} when the owner describes what the customer ordered in the past
+- preference: a lasting customer preference, e.g. "Prefers less sugar"
+- taskTitle: a short imperative to-do, e.g. "Call Sunita about delivery"
+- orderHint: product word that identifies which existing order is meant, e.g. "cake"
+
+Use update_order when the owner changes an existing order (date, quantity, flavour, price, status).
+Use customer_history for questions about a customer's previous orders or preferences.
+Use pending_today for questions about today's or pending work, week_summary for this week.
+
+Known customers: ${ctx.customers.slice(0, 80).join(', ') || 'none yet'}.
+Open orders: ${ctx.activeOrders.slice(0, 40).join('; ') || 'none'}.`;
+}
+
+export async function understandWithLlm(text: string, ctx: LlmContext): Promise<Intent> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('Gemini is not configured');
+  const { model } = llmConfig();
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    signal: AbortSignal.timeout(25000),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt(ctx) }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: { responseMimeType: 'application/json' },
+    }),
+  });
+  if (!res.ok) throw new Error(`Gemini returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const data: any = await res.json();
+  const out = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+  const json = JSON.parse(out.replace(/^```(?:json)?|```$/g, '').trim());
+  const parsed = IntentSchema.safeParse(json);
+  if (!parsed.success) throw new Error('Gemini output did not match the expected shape: ' + parsed.error.issues.map((i) => i.path.join('.')).join(', '));
+  return parsed.data;
+}
+
+export const describeOrderForLlm = (o: { customer: { name: string } | null; title: string; due_date: string | null; status: string }) =>
+  `${o.customer?.name || 'no customer'}: ${o.title}${o.due_date ? ` due ${formatDate(o.due_date)}` : ''} (${o.status})`;

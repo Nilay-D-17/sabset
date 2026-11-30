@@ -1,0 +1,23 @@
+# Start SabSet with:  docker compose up --build
+# Then open:          http://localhost:3000
+# No API keys are needed to start. Optional keys go in a .env file (see .env.example).
+services:
+  sabset:
+    build: .
+    image: sabset:latest
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      DATA_DIR: /data
+      APP_TIMEZONE: Asia/Kolkata
+    volumes:
+      - sabset-data:/data
+    restart: unless-stopped
+
+volumes:
+  sabset-data:
