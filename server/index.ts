@@ -5,9 +5,10 @@ import { z, ZodError } from 'zod';
 import { get } from './db.js';
 import { isValidDayMonth } from './dates.js';
 import * as B from './services/business.js';
-import { confirmProposal, EXAMPLES, handleMessage, previewProposal, recentMessages } from './services/assistant.js';
+import { aiBudget, confirmProposal, EXAMPLES, handleMessage, previewProposal, recentMessages } from './services/assistant.js';
 import { isoDate } from './services/intents.js';
 import { llmConfig } from './services/llm.js';
+import { LIMIT_MESSAGE, overLimit } from './limits.js';
 import { ProviderError, speechConfig, synthesize, transcribe } from './services/speech.js';
 import { seedDemo, startFresh } from './seed.js';
 
@@ -18,6 +19,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 if (!get(`SELECT id FROM business WHERE id=1`)) seedDemo();
 
 const app = express();
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1); // behind a host such as Render, so visitors are told apart by IP
 app.disable('x-powered-by');
 app.use(express.json({ limit: '200kb' }));
 
@@ -149,18 +151,21 @@ app.patch('/api/followups/:id', (req, res) => {
 app.get('/api/assistant/messages', (_req, res) => res.json(recentMessages()));
 app.post('/api/assistant/message', async (req, res) => {
   const input = z.object({ text: z.string().max(1000), context: z.unknown().optional() }).parse(req.body);
-  res.json(await handleMessage(input.text, input.context ?? undefined));
+  const aiAllowed = !llmConfig().provider || !overLimit('llm', req.ip || 'unknown');
+  res.json(await aiBudget.run({ aiAllowed }, () => handleMessage(input.text, input.context ?? undefined)));
 });
 app.post('/api/assistant/preview', (req, res) => res.json(previewProposal(req.body.proposal)));
 app.post('/api/assistant/confirm', (req, res) => res.json(confirmProposal(req.body.proposal)));
 
 app.post('/api/stt', express.raw({ type: () => true, limit: '15mb' }), async (req, res) => {
+  if (overLimit('stt', req.ip || 'unknown')) return res.status(429).json({ error: LIMIT_MESSAGE });
   const audio = req.body as Buffer;
   if (!Buffer.isBuffer(audio) || audio.length < 1000) return res.status(400).json({ error: 'The recording was empty. Hold the mic a little longer and try again.' });
   const lang = B.getBusiness()?.language || 'hinglish';
   res.json(await transcribe(audio, String(req.headers['content-type'] || 'audio/webm'), lang));
 });
 app.post('/api/tts', async (req, res) => {
+  if (overLimit('tts', req.ip || 'unknown')) return res.status(429).json({ error: LIMIT_MESSAGE });
   const { text } = z.object({ text: z.string().min(1).max(2500) }).parse(req.body);
   const audio = await synthesize(text, B.getBusiness()?.language || 'hinglish');
   res.set('content-type', 'audio/wav').send(audio);

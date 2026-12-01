@@ -1,5 +1,6 @@
 // The assistant's decision layer: Capture → Understand → (match, clarify, confirm) → Organise → Retrieve.
 // Language understanding produces an Intent; everything after that is deterministic and grounded in the database.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { all, get, run } from '../db.js';
 import { addDays, daysBetween, findDayMonth, formatDate, formatDayMonth, isValidDayMonth, nextOccurrence, nowISO, resolveDate, todayISO } from '../dates.js';
 import * as B from './business.js';
@@ -49,8 +50,14 @@ function saveMessage(role: 'user' | 'assistant', text: string) {
 export const recentMessages = () => all(`SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 40) ORDER BY id`);
 
 // ---------- understanding ----------
+// The route sets this per request so a public demo can switch off live AI for visitors over their limit.
+export const aiBudget = new AsyncLocalStorage<{ aiAllowed: boolean }>();
+
 async function understand(text: string): Promise<{ intent: Intent; by: By; notice?: string }> {
   const names = customerNames();
+  if (llmConfig().provider && aiBudget.getStore()?.aiAllowed === false) {
+    return { intent: parseRules(text, names), by: 'rules', notice: say('The live AI limit for this public demo is reached, so SabSet used basic understanding.', 'Is public demo ki live AI limit poori ho gayi, isliye basic samajh use ki gayi.') };
+  }
   if (llmConfig().provider) {
     try {
       const intent = await understandWithLlm(text, {

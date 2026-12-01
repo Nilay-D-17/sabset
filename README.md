@@ -104,6 +104,10 @@ All are optional. Copy `.env.example` to `.env` and restart.
 |---|---|---|
 | `GEMINI_API_KEY` | (empty) | Turns on AI understanding. Without it the app runs in demo mode. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.7-flash,gemini-3.8-flash` | Backup models tried in order when the main one is busy or unavailable |
+| `AI_LIMIT_PER_IP_HOUR` | (off) | Public demos: calls per visitor per hour for AI understanding, speech-to-text and spoken replies. Over the limit, SabSet falls back to basic understanding and browser voice. |
+| `AI_LIMIT_PER_DAY` | (off) | Public demos: calls per day across all visitors |
+| `TRUST_PROXY` | (off) | Set to `1` behind a host such as Render so the limits work per visitor |
 | `SARVAM_API_KEY` | (empty) | Turns on Sarvam speech-to-text and spoken replies |
 | `SARVAM_STT_MODEL` | `saaras:v3` | Sarvam speech-to-text model |
 | `SARVAM_STT_MODE` | `translit` | `translit` (Roman script) or `codemix` (Indic words in native script) |
