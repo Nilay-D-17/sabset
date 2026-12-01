@@ -6,9 +6,19 @@ import { IntentSchema, type Intent } from './intents.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_BACKUPS = 'gemini-3.7-flash,gemini-3.8-flash';
+
+// The main model plus backups, tried in order if Google says a model is busy or unavailable.
+const modelChain = (): string[] => {
+  const main = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  const backups = (process.env.GEMINI_FALLBACK_MODELS ?? DEFAULT_BACKUPS).split(',').map((m) => m.trim()).filter(Boolean);
+  return [main, ...backups.filter((m) => m !== main)];
+};
+
 export const llmConfig = () => ({
   provider: process.env.GEMINI_API_KEY ? 'gemini' : null,
-  model: process.env.GEMINI_MODEL || 'gemini-3.7-flash',
+  model: modelChain()[0],
 });
 
 export interface LlmContext {
@@ -50,27 +60,55 @@ Known customers: ${ctx.customers.slice(0, 80).join(', ') || 'none yet'}.
 Open orders: ${ctx.activeOrders.slice(0, 40).join('; ') || 'none'}.`;
 }
 
+class ModelUnavailable extends Error {}
+
+// One request to one model. Throws ModelUnavailable when trying another model could help.
+async function askModel(model: string, key: string, system: string, text: string): Promise<string> {
+  const base = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com';
+  let res: Response;
+  try {
+    res = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      }),
+    });
+  } catch (e) {
+    throw new ModelUnavailable(`${model}: ${(e as Error).message}`);
+  }
+  if (res.ok) {
+    const data: any = await res.json();
+    return data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+  }
+  const detail = (await res.text()).slice(0, 200);
+  // Busy, rate-limited or no longer offered: another model may still work.
+  if ([404, 429, 500, 502, 503, 504].includes(res.status)) throw new ModelUnavailable(`${model} returned ${res.status}: ${detail}`);
+  // Bad key, bad request: another model will not help.
+  throw new Error(`Gemini returned ${res.status}: ${detail}`);
+}
+
 export async function understandWithLlm(text: string, ctx: LlmContext): Promise<Intent> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('Gemini is not configured');
-  const { model } = llmConfig();
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    signal: AbortSignal.timeout(25000),
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt(ctx) }] },
-      contents: [{ role: 'user', parts: [{ text }] }],
-      generationConfig: { responseMimeType: 'application/json' },
-    }),
-  });
-  if (!res.ok) throw new Error(`Gemini returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const data: any = await res.json();
-  const out = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-  const json = JSON.parse(out.replace(/^```(?:json)?|```$/g, '').trim());
-  const parsed = IntentSchema.safeParse(json);
-  if (!parsed.success) throw new Error('Gemini output did not match the expected shape: ' + parsed.error.issues.map((i) => i.path.join('.')).join(', '));
-  return parsed.data;
+  const system = systemPrompt(ctx);
+  const problems: string[] = [];
+  for (const model of modelChain()) {
+    try {
+      const out = await askModel(model, key, system, text);
+      const json = JSON.parse(out.replace(/^```(?:json)?|```$/g, '').trim());
+      const parsed = IntentSchema.safeParse(json);
+      if (!parsed.success) throw new ModelUnavailable(`${model} output did not match the expected shape: ` + parsed.error.issues.map((i) => i.path.join('.')).join(', '));
+      return parsed.data;
+    } catch (e) {
+      if (!(e instanceof ModelUnavailable) && !(e instanceof SyntaxError)) throw e;
+      problems.push((e as Error).message);
+    }
+  }
+  throw new Error('No Gemini model answered: ' + problems.join(' | '));
 }
 
 export const describeOrderForLlm = (o: { customer: { name: string } | null; title: string; due_date: string | null; status: string }) =>

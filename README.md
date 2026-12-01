@@ -77,7 +77,7 @@ To reset the demo, go to **More → Settings → Restore demo data**.
 | Server | Node.js 22 + Express 5 + TypeScript. It also serves the web app on the same port. |
 | Database | SQLite through Node's built-in `node:sqlite` (no native build step), stored in `/data` |
 | Validation | zod, for every API input and every AI output |
-| Understanding | Google Gemini (`gemini-3.7-flash` by default) via REST. Without a key, a built-in rule-based Hinglish reader (labelled "Demo understanding"). |
+| Understanding | Google Gemini (`gemini-3.5-flash-lite` by default) via REST. Without a key, a built-in rule-based Hinglish reader (labelled "Demo understanding"). |
 | Speech-to-text | Sarvam AI Saaras (`saaras:v3`, Roman-script output). Without a key, the browser's speech recognition (Chrome or Edge). |
 | Text-to-speech | Sarvam AI Bulbul (`bulbul:v3`). Without a key, the browser's built-in voice. |
 | Fonts | Manrope (headings and numbers), DM Sans (UI), Noto Sans Devanagari (Hindi and Marathi), all self-hosted |
@@ -103,7 +103,7 @@ All are optional. Copy `.env.example` to `.env` and restart.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | (empty) | Turns on AI understanding. Without it the app runs in demo mode. |
-| `GEMINI_MODEL` | `gemini-3.7-flash` | Gemini model ID |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID |
 | `SARVAM_API_KEY` | (empty) | Turns on Sarvam speech-to-text and spoken replies |
 | `SARVAM_STT_MODEL` | `saaras:v3` | Sarvam speech-to-text model |
 | `SARVAM_STT_MODE` | `translit` | `translit` (Roman script) or `codemix` (Indic words in native script) |
