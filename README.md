@@ -10,7 +10,7 @@ The name has two meanings: *"sab set"* ("everything is in order") and *subset*, 
 
 It is built for exactly four kinds of business: **home bakers and cake decorators**, **tailors and home boutiques**, **customised gifting and handmade-product sellers**, and **tiffin and home-food services**. It uses one shared engine with category-specific order details.
 
-**Demo video:** https://youtu.be/Rfxj51EXdJg (working prototype walkthrough, also submitted in the Round 2 form)
+**Demo video:** https://youtu.be/Rfxj51EXdJg (working prototype walkthrough, also submitted in the Round 2 form).
 **Live prototype:** https://sabset.onrender.com
 ---
 
